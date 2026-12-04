@@ -1,6 +1,6 @@
 const I18N = {
   fr: {
-    wInstallT: "D'abord, installez l'app", wInstallS: "Touchez Partager puis « Sur l'écran d'accueil », ouvrez l'app depuis sa nouvelle icône, et saisissez la clé là-bas : une clé saisie dans Safari n'est pas reprise par l'app installée.", wTitle: "Bonjour Sandrine", wSub: "Veuillez saisir votre clé API Gemini. Elle active l'intelligence artificielle gratuite qui analyse n'importe quel aliment, plat ou photo.", wGo: "Continuer", wSkip: "Plus tard (base intégrée uniquement)", wNeedKey: "Collez d'abord votre clé.",
+    splashNew: "Bienvenue Sandrine", splashBack: "Bon retour, Sandrine", wInstallT: "D'abord, installez l'app", wInstallS: "Touchez Partager puis « Sur l'écran d'accueil », ouvrez l'app depuis sa nouvelle icône, et saisissez la clé là-bas : une clé saisie dans Safari n'est pas reprise par l'app installée.", wTitle: "Bonjour Sandrine", wSub: "Veuillez saisir votre clé API Gemini. Elle active l'intelligence artificielle gratuite qui analyse n'importe quel aliment, plat ou photo.", wGo: "Continuer", wSkip: "Plus tard (base intégrée uniquement)", wNeedKey: "Collez d'abord votre clé.",
     checkTitle: "Quel aliment avez-vous en tête ?", checkSub: "Tapez son nom, scannez le code-barres ou prenez-le en photo.", searchPh: "Café, lasagnes, blanquette…",
     scan: "Scanner le code-barres", photo: "Photo (IA)", quick: "Vérification rapide", tipTitle: "Conseil du jour",
     histTitle: "Historique", all: "Tout", favs: "Favoris", diaryTitle: "Mes réactions", diarySub: "Ce que votre corps vous dit, aliment par aliment.",
@@ -50,7 +50,7 @@ const I18N = {
     ],
   },
   en: {
-    wInstallT: "First, install the app", wInstallS: "Tap Share then “Add to Home Screen”, open the app from its new icon, and enter the key there: a key entered in Safari is not carried over to the installed app.", wTitle: "Hello Sandrine", wSub: "Please enter your Gemini API key. It turns on the free AI that analyses any food, dish or photo.", wGo: "Continue", wSkip: "Later (built-in guide only)", wNeedKey: "Paste your key first.",
+    splashNew: "Welcome Sandrine", splashBack: "Welcome back, Sandrine", wInstallT: "First, install the app", wInstallS: "Tap Share then “Add to Home Screen”, open the app from its new icon, and enter the key there: a key entered in Safari is not carried over to the installed app.", wTitle: "Hello Sandrine", wSub: "Please enter your Gemini API key. It turns on the free AI that analyses any food, dish or photo.", wGo: "Continue", wSkip: "Later (built-in guide only)", wNeedKey: "Paste your key first.",
     checkTitle: "What food do you have in mind?", checkSub: "Type its name, scan the barcode or take a photo.", searchPh: "Coffee, lasagne, stew…",
     scan: "Scan the barcode", photo: "Photo (AI)", quick: "Quick check", tipTitle: "Tip of the day",
     histTitle: "History", all: "All", favs: "Favourites", diaryTitle: "My reactions", diarySub: "What your body tells you, food by food.",

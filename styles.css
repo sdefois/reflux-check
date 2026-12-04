@@ -210,3 +210,13 @@ body.onboarding .tabbar { display: none; }
 .chip.on { background: var(--accent); color: var(--accent-ink); }
 #dSym .chip { background: var(--card2); }
 #dSym .chip.on { background: var(--accent); }
+
+/* Welcome splash */
+#splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+  background: radial-gradient(120% 80% at 50% 30%, color-mix(in srgb, var(--accent) 14%, var(--bg)), var(--bg)); transition: opacity .7s ease, visibility .7s; }
+#splash.out { opacity: 0; visibility: hidden; }
+.splash-icon { width: 128px; height: 128px; border-radius: 29px; box-shadow: 0 12px 34px #0E8F7A55; animation: pop .7s cubic-bezier(.2,.9,.3,1.2) both; }
+#splash h1 { margin: 0; font-size: 32px; font-weight: 700; text-align: center; padding: 0 24px; animation: rise .8s .15s ease both; }
+@keyframes pop { from { transform: scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes rise { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .splash-icon, #splash h1 { animation: none; } }

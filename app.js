@@ -8,7 +8,7 @@ const store = {
 };
 /* iOS home-screen apps can lose localStorage if the app is closed right after saving.
    Settings are therefore also written to IndexedDB and Cache Storage (both committed to disk) and restored at launch. */
-const DURABLE_KEYS = ["key", "onboarded", "profile", "lang", "react", "fav", "hist"];
+const DURABLE_KEYS = ["key", "onboarded", "visited", "profile", "lang", "react", "fav", "hist"];
 const SETTINGS_URL = "rc-settings.json";
 function idb() {
   return new Promise((res, rej) => { const r = indexedDB.open("reflux-check", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -507,11 +507,20 @@ $("#wSkip").addEventListener("click", () => { store.set("onboarded", true); rend
 
 /* ---------- boot ---------- */
 (async () => {
+  const t0 = Date.now();
+  $("#splashText").textContent = (store.get("visited", false) || getKey()) ? T.splashBack : T.splashNew;
   await Promise.race([durableRestore(), new Promise(r => setTimeout(r, 1500))]);
-  lang = store.get("lang", lang);
+  lang = store.get("lang", lang); T = I18N[lang];
+  const back = store.get("visited", false) || !!getKey() || store.get("onboarded", false);
+  $("#splashText").textContent = back ? T.splashBack : T.splashNew;
   applyI18n();
   renderWelcome();
-  if (!getKey() && !store.get("onboarded", false)) showView("welcome");
+  // key screen only once: never again after a key was saved or "later" was chosen
+  showView(!getKey() && !store.get("onboarded", false) ? "welcome" : "check");
+  store.set("visited", true);
+  await new Promise(r => setTimeout(r, Math.max(0, 2600 - (Date.now() - t0))));
+  $("#splash").classList.add("out");
+  setTimeout(() => $("#splash").remove(), 800);
   if (getKey()) durableSave();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 })();
