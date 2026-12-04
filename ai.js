@@ -1,0 +1,124 @@
+/* Gemini (Google AI Studio free tier) client. The key is stored on the phone only. */
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const MODEL_PREFS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"];
+
+const AI_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    name: { type: "STRING", description: "Short name of the food, drink or meal" },
+    identified: { type: "ARRAY", items: { type: "STRING" }, description: "For photos: each food/drink you recognised" },
+    is_dish: { type: "BOOLEAN", description: "true for a prepared dish, recipe, meal or multi-ingredient product" },
+    cooking_method: { type: "STRING", description: "For dishes: usual cooking method and why it matters (frying, gratin, simmered, steamed…)" },
+    components: { type: "ARRAY", description: "For dishes: the usual ingredients of the classic recipe, each rated for her", items: { type: "OBJECT", properties: {
+      item: { type: "STRING" }, verdict: { type: "STRING", enum: ["good", "limit", "avoid"] }, note: { type: "STRING", description: "few words: why" } }, required: ["item", "verdict"] } },
+    make_it_safer: { type: "ARRAY", items: { type: "STRING" }, description: "For dishes: concrete changes to the recipe or order (swap, remove, cooking, portion) that make it suitable" },
+    recognised: { type: "BOOLEAN", description: "false if the input is not food/drink or cannot be identified" },
+    verdict: { type: "STRING", enum: ["good", "limit", "avoid"] },
+    reflux_level: { type: "INTEGER", description: "0 none, 1 low, 2 moderate, 3 high risk for reflux/throat" },
+    bloating_level: { type: "INTEGER", description: "0 none, 1 low, 2 moderate, 3 high risk for bloating" },
+    summary: { type: "STRING" },
+    frequency: { type: "STRING", description: "How often and how much, and best time of day" },
+    reflux_reasons: { type: "ARRAY", items: { type: "STRING" } },
+    bloating_reasons: { type: "ARRAY", items: { type: "STRING" } },
+    benefits: { type: "ARRAY", items: { type: "STRING" } },
+    combine_avoid: { type: "ARRAY", items: { type: "STRING" } },
+    alternatives: { type: "ARRAY", items: { type: "STRING" } },
+    nexium_note: { type: "STRING" },
+    tips: { type: "ARRAY", items: { type: "STRING" } },
+    sources: { type: "ARRAY", items: { type: "STRING", enum: Object.keys(SOURCES) } },
+  },
+  required: ["name", "recognised", "verdict", "reflux_level", "bloating_level", "summary", "frequency", "reflux_reasons", "bloating_reasons", "combine_avoid", "alternatives", "nexium_note", "sources"],
+};
+
+function systemPrompt(profile, lang) {
+  const srcList = Object.entries(SOURCES).map(([k, s]) => `- ${k}: ${s.title}`).join("\n");
+  return `You are a registered dietitian and gastroenterology nutrition expert. You assess one food, drink, packaged product or meal for ONE specific person and answer ONLY with the JSON schema.
+
+PERSON
+- Woman, ${profile.age} years old.
+- Severe gastro-oesophageal reflux with oesophagitis-type irritation reaching the throat (laryngopharyngeal reflux: hoarseness, throat burning).
+- Heavy, immediate abdominal bloating after eating.
+- Takes Nexium (esomeprazole) ${profile.dose} once daily${profile.nexiumTime ? ", usually at " + profile.nexiumTime : ""}.
+${profile.notes ? "- Her own notes: " + profile.notes : ""}
+
+EVIDENCE BASE (use these principles, be specific, do not invent studies)
+- ACG 2022 GERD guideline, NICE CG184, NHS, Mayo Clinic, NIH NIDDK: common reflux triggers are fatty/fried food, chocolate, coffee/caffeine, mint, alcohol, carbonated drinks, citrus, tomato, spicy food, onion/garlic, large meals and eating within 3 h of lying down. Triggers are individual; weight control, smaller meals, head-of-bed elevation help.
+- LPR (Koufman 2011): acidic foods/drinks (pH < 4–5) reactivate pepsin in the throat; a low-acid diet helps, so acidity matters more for her than for typical heartburn.
+- Bloating (Monash University low-FODMAP, NHS): fructans (wheat, onion, garlic), GOS (legumes, cashews), lactose, excess fructose (apple, pear, mango, honey, HFCS), polyols (sorbitol, mannitol, xylitol, maltitol; stone fruit, mushrooms, cauliflower, sugar-free products), inulin/chicory, carbonation, chewing gum, eating fast. Portion size changes FODMAP load: mention safe portions when relevant.
+- Nexium/esomeprazole (NHS, MedlinePlus, FDA, NIH ODS): take 30–60 min before the first meal; it lowers acid but does not stop reflux of stomach contents, so trigger foods still matter. Long-term use can reduce absorption of vitamin B12, magnesium, calcium and iron; avoid St John's wort; long-term PPI use is linked to fracture risk and low magnesium. Mention a relevant food-specific point (e.g. B12/calcium/iron/magnesium source, timing relative to the tablet) rather than generic text only.
+- Age 55 (likely peri/post-menopausal): calcium, vitamin D, B12 and protein needs matter.
+
+RULES
+- verdict: "good" = suits her well; "limit" = acceptable in small portions, with frequency given; "avoid" = likely to worsen reflux/throat or bloating.
+- Be concrete: portion (grams or household measures), how often per week, best time of day, preparation that makes it safer (cooking method, peeling, ripeness, lactose-free, rinsing canned legumes).
+- combine_avoid: concrete foods/drinks not to mix with it and why in a few words. alternatives: concrete safer swaps (only if verdict is not "good", else may be empty).
+- DISHES (typed or photographed: e.g. "blanquette de veau", "lasagnes", "couscous", "salade niçoise", "quiche lorraine", a restaurant plate): set is_dish=true; break it down into the ingredients of the usual classic recipe (as typically prepared in France unless stated) including hidden ones (onion/garlic in sauces and stocks, cream, butter, wine, spices, tomato, vinegar, wheat flour/pastry, cheese), rate each component, describe the cooking method, give the verdict for the whole dish, and in make_it_safer say how to order or cook it so she can still enjoy it (e.g. sauce on the side, no onion/garlic, steamed instead of fried, smaller portion, lunch not dinner).
+- For packaged products, analyse the ingredient list and nutrition (fat/100 g > 17.5 is high) and name problematic ingredients.
+- For photos, identify every item; judge the whole meal; set recognised=false if it is not food or drink.
+- sources: choose 2–5 ids from this list only:
+${srcList}
+- Keep each list item to one sentence. Write everything in ${lang === "fr" ? "French" : "English"}.
+- Do not diagnose. This is general dietary guidance.`;
+}
+
+async function listModels(key) {
+  const cached = JSON.parse(localStorage.getItem("rc_models") || "null");
+  if (cached && cached.key === key.slice(-6) && Date.now() - cached.t < 3 * 864e5) return cached.models;
+  const r = await fetch(`${GEMINI_BASE}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
+  if (!r.ok) throw await apiError(r);
+  const j = await r.json();
+  const avail = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent")).map(m => m.name.replace("models/", ""));
+  const usable = avail.filter(n => /flash/.test(n) && !/(tts|live|image|audio|transcribe|embed|thinking-exp|native)/.test(n));
+  const ordered = [...MODEL_PREFS.filter(m => usable.includes(m)), ...usable.filter(m => !MODEL_PREFS.includes(m)).sort().reverse()];
+  const models = ordered.length ? ordered : MODEL_PREFS;
+  localStorage.setItem("rc_models", JSON.stringify({ key: key.slice(-6), t: Date.now(), models }));
+  return models;
+}
+
+async function apiError(r) {
+  let msg = r.status + "";
+  try { const j = await r.json(); msg = j.error?.message || msg; } catch (e) {}
+  const err = new Error(msg); err.status = r.status; return err;
+}
+
+async function geminiAssess({ key, profile, lang, text, imageB64, mime }) {
+  const models = await listModels(key);
+  const parts = [{ text }];
+  if (imageB64) parts.push({ inline_data: { mime_type: mime || "image/jpeg", data: imageB64 } });
+  const body = {
+    systemInstruction: { parts: [{ text: systemPrompt(profile, lang) }] },
+    contents: [{ role: "user", parts }],
+    generationConfig: { temperature: 0.3, responseMimeType: "application/json", responseSchema: AI_SCHEMA },
+  };
+  let lastErr;
+  for (const model of models.slice(0, 4)) {
+    try {
+      const r = await fetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) {
+        const e = await apiError(r);
+        if ([400, 401, 403].includes(e.status) && /key|permission|API_KEY/i.test(e.message)) throw Object.assign(e, { fatal: true });
+        lastErr = e; continue;
+      }
+      const j = await r.json();
+      const txt = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
+      const out = JSON.parse(txt);
+      out.origin = "ai"; out.model = model;
+      out.sources = (out.sources || []).filter(s => SOURCES[s]);
+      return out;
+    } catch (e) {
+      if (e.fatal) throw e;
+      lastErr = e;
+    }
+  }
+  throw lastErr || new Error("AI unavailable");
+}
+
+async function testKey(key) {
+  localStorage.removeItem("rc_models");
+  const models = await listModels(key);
+  return models[0];
+}
