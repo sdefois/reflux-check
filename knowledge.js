@@ -225,7 +225,7 @@ const FOODS = [
   // Dairy
   F("yogurt", "🥣", "yaourt|yaourt nature|fromage blanc", "yogurt|yoghurt|plain yogurt", ["lactose", "calcium", "b12"], "limit"),
   F("lf_yogurt", "🥣", "yaourt sans lactose|skyr", "lactose-free yogurt|skyr", ["lowfodmap", "calcium", "b12", "soothing"], "good"),
-  F("hard_cheese", "🧀", "comté|emmental|parmesan|gruyère|cheddar", "parmesan|cheddar|swiss cheese|hard cheese", ["fatty", "calcium", "lowfodmap"], "limit"),
+  F("hard_cheese", "🧀", "fromage|comté|emmental|parmesan|gruyère|cheddar", "cheese|parmesan|cheddar|swiss cheese|hard cheese", ["fatty", "calcium", "lowfodmap"], "limit"),
   F("soft_cheese", "🧀", "camembert|brie|fromage fondu|raclette|fondue|mozzarella", "brie|camembert|melted cheese|fondue|mozzarella", ["fatty", "lactose"]),
   F("cream", "🍦", "crème fraîche|crème|glace|crème glacée|chantilly", "cream|ice cream|whipped cream", ["fried", "lactose", "sugary"]),
   F("butter", "🧈", "beurre", "butter", ["fatty"], "limit"),

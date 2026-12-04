@@ -193,7 +193,7 @@ ol.steps li { margin: 6px 0; }
 .welcome h1 { font-size: 32px; font-weight: 700; text-align: center; margin: 0; }
 .welcome .subtitle { text-align: center; font-size: 17px; margin-top: 8px; text-wrap: balance; }
 body.onboarding .tabbar { display: none; }
-.greet-line { margin: 0 0 4px; font-size: 17px; font-weight: 600; color: var(--accent); }
+.greet-line { margin: 0 0 6px; font-size: 26px; line-height: 1.15; font-weight: 700; color: var(--accent); }
 .comp { padding: 2px 16px 10px; }
 .comp-row { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; border-bottom: .5px solid var(--sep); font-size: 16px; }
 .comp-row:last-child { border-bottom: 0; }

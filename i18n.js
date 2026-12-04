@@ -35,7 +35,7 @@ const I18N = {
     installTitle: "Installer sur l'iPhone", installSteps: "Dans Safari, touchez Partager, puis « Sur l'écran d'accueil ».",
     identified: "Reconnu sur la photo", notFood: "Je ne reconnais pas d'aliment ou de boisson sur cette photo.",
     analysing: "Analyse de la photo…", today: "Aujourd'hui",
-    chips: ["Café", "Eau gazeuse", "Banane", "Tomate", "Yaourt", "Chocolat", "Pain", "Vin", "Poulet", "Pomme", "Thé vert", "Avoine"],
+    chips: ["Café", "Eau gazeuse", "Banane", "Tomate", "Yaourt", "Chocolat", "Pain", "Vin", "Poulet", "Pomme", "Thé vert", "Avoine", "Lait", "Riz", "Œuf", "Saumon", "Fromage", "Oignon", "Orange", "Pâtes", "Melon", "Camomille", "Pizza", "Lentilles"],
     tipsList: [
       "Prenez Nexium 30 à 60 minutes avant le petit-déjeuner, pour qu'il agisse au moment du repas.",
       "Dînez au moins 3 heures avant de vous coucher : l'estomac doit être vide en position allongée.",
@@ -85,7 +85,7 @@ const I18N = {
     installTitle: "Install on iPhone", installSteps: "In Safari, tap Share, then “Add to Home Screen”.",
     identified: "Recognised in the photo", notFood: "I can't see any food or drink in this photo.",
     analysing: "Analysing photo…", today: "Today",
-    chips: ["Coffee", "Sparkling water", "Banana", "Tomato", "Yogurt", "Chocolate", "Bread", "Wine", "Chicken", "Apple", "Green tea", "Oatmeal"],
+    chips: ["Coffee", "Sparkling water", "Banana", "Tomato", "Yogurt", "Chocolate", "Bread", "Wine", "Chicken", "Apple", "Green tea", "Oatmeal", "Milk", "Rice", "Egg", "Salmon", "Cheese", "Onion", "Orange", "Pasta", "Melon", "Chamomile tea", "Pizza", "Lentils"],
     tipsList: [
       "Take Nexium 30–60 minutes before breakfast so it works when you eat.",
       "Finish dinner at least 3 hours before bed: the stomach should be empty when lying down.",

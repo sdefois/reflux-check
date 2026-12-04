@@ -24,6 +24,7 @@
       <img src="icon-180.png" alt="" class="welcome-icon">
       <h1 class="greet">Bonjour Sandrine</h1>
       <p class="subtitle" data-i18n="wSub">Veuillez saisir votre clé API Gemini.</p>
+      <div class="notice" id="wInstall" hidden><b data-i18n="wInstallT">D'abord, installez l'app</b><br><span data-i18n="wInstallS">Touchez Partager puis « Sur l'écran d'accueil », ouvrez l'app depuis sa nouvelle icône, et saisissez la clé là-bas : une clé saisie dans Safari n'est pas reprise par l'app installée.</span></div>
       <div class="list" style="margin-top:22px">
         <div class="group" style="margin:0"><h3>🔑 <span data-i18n="keyHelpTitle">Obtenir une clé gratuite</span></h3><ol class="steps" id="wSteps"></ol></div>
       </div>
@@ -116,15 +117,15 @@
 <div class="sheet-backdrop" id="scanSheet" hidden>
   <div class="sheet">
     <div class="sheet-head"><span data-i18n="scanTitle">Scanner un code-barres</span><button class="link" id="scanClose" data-i18n="cancel">Annuler</button></div>
-    <div id="reader"></div>
+    <div class="reader-wrap"><div id="reader"></div><div class="scanline"></div></div>
     <p class="muted center" id="scanHint" data-i18n="scanHint">Placez le code-barres dans le cadre.</p>
-    <button class="btn gray full" id="scanPhotoBtn" style="margin-top:12px">📷 <span data-i18n="scanPhoto">Photographier le code-barres</span></button>
     <input id="scanPhotoInput" type="file" accept="image/*" hidden>
     <div id="readerFile" hidden></div>
     <div class="manual">
       <input id="manualCode" inputmode="numeric" pattern="[0-9]*" data-i18n-ph="manualPh" placeholder="Ou tapez les chiffres du code">
       <button class="btn" id="manualGo">OK</button>
     </div>
+    <button class="link center" id="scanPhotoBtn" style="display:block;margin:16px auto 0;font-size:15px">📷 <span data-i18n="scanPhoto">Problème de caméra ? Photographier le code-barres</span></button>
   </div>
 </div>
 
