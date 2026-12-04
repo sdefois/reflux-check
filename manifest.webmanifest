@@ -1,6 +1,6 @@
 {
-  "name": "Reflux Check",
-  "short_name": "Reflux Check",
+  "name": "Food Check",
+  "short_name": "Food Check",
   "description": "Foods and drinks suited to acid reflux and bloating",
   "start_url": "./",
   "scope": "./",

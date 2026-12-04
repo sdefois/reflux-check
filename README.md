@@ -1,4 +1,4 @@
-# Reflux Check
+# Food Check
 
 Installable iPhone web app that tells whether a food, drink, packaged product or dish suits someone with acid reflux (GERD / LPR) and bloating, taking Nexium.
 

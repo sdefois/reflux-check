@@ -1,4 +1,4 @@
-/* Reflux Check: main app */
+/* Food Check: main app */
 {
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -476,7 +476,7 @@ function renderSettings() {
 
     <div class="list-h">${esc(T.about)}</div>
     <div class="list"><div class="group" style="margin:0"><p style="padding-top:14px">${esc(T.aboutText)}</p><p class="muted">${esc(T.disclaimer)}</p><div class="src">${Object.values(SOURCES).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)} ↗</a>`).join("")}</div></div></div>
-    <p class="muted center">Reflux Check · v1.0</p>`;
+    <p class="muted center">Food Check · v1.0</p>`;
   $("#langSeg").onclick = e => { const b = e.target.closest("button"); if (!b) return; lang = b.dataset.l; store.set("lang", lang); applyI18n(); renderSettings(); };
   const saveProfile = () => store.set("profile", { age: +$("#age").value || 55, dose: $("#dose").value, nexiumTime: $("#ntime").value, notes: $("#notes").value.trim() });
   ["age", "dose", "ntime", "notes"].forEach(id => $("#" + id).addEventListener("change", saveProfile));
