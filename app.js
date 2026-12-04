@@ -4,8 +4,27 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const store = {
   get(k, d) { try { const v = localStorage.getItem("rc_" + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem("rc_" + k, JSON.stringify(v)); } catch (e) {} },
+  set(k, v) { try { localStorage.setItem("rc_" + k, JSON.stringify(v)); } catch (e) {} if (DURABLE_KEYS.includes(k)) durableSave(); },
 };
+/* iOS home-screen apps can lose localStorage if the app is closed right after saving.
+   Settings are therefore also written to IndexedDB and Cache Storage (both committed to disk) and restored at launch. */
+const DURABLE_KEYS = ["key", "onboarded", "profile", "lang", "react", "fav", "hist"];
+const SETTINGS_URL = "rc-settings.json";
+function idb() {
+  return new Promise((res, rej) => { const r = indexedDB.open("reflux-check", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function durableSave() {
+  const data = {}; DURABLE_KEYS.forEach(k => { const v = store.get(k, undefined); if (v !== undefined) data[k] = v; });
+  try { const db = await idb(); await new Promise((res, rej) => { const tx = db.transaction("kv", "readwrite"); tx.objectStore("kv").put(data, "settings"); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); } catch (e) {}
+  try { const c = await caches.open("reflux-check-settings"); await c.put(SETTINGS_URL, new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } })); } catch (e) {}
+}
+async function durableRestore() {
+  if (DURABLE_KEYS.every(k => localStorage.getItem("rc_" + k) != null)) return;
+  let data = null;
+  try { const db = await idb(); data = await new Promise(res => { const r = db.transaction("kv").objectStore("kv").get("settings"); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) {}
+  if (!data || !data.key) { try { const c = await caches.open("reflux-check-settings"); const r = await c.match(SETTINGS_URL); if (r) data = await r.json(); } catch (e) {} }
+  if (data) for (const k of DURABLE_KEYS) if (data[k] !== undefined && localStorage.getItem("rc_" + k) == null) { try { localStorage.setItem("rc_" + k, JSON.stringify(data[k])); } catch (e) {} }
+}
 
 let lang = store.get("lang", (navigator.language || "fr").toLowerCase().startsWith("fr") ? "fr" : "en");
 let T = I18N[lang];
@@ -169,13 +188,27 @@ $("#manualGo").addEventListener("click", () => { const c = $("#manualCode").valu
 async function openScanner() {
   $("#scanSheet").hidden = false; $("#scanHint").textContent = T.scanHint; $("#manualCode").value = "";
   if (!window.Html5Qrcode) { $("#scanHint").textContent = T.camDenied; return; }
-  try {
-    scanner = new Html5Qrcode("reader", { experimentalFeatures: { useBarCodeDetectorIfSupported: true }, formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E], verbose: false });
-    await scanner.start({ facingMode: "environment" }, { fps: 12, qrbox: (w, h) => ({ width: Math.min(w * 0.85, 320), height: Math.min(h * 0.5, 160) }), aspectRatio: 1.333 },
-      code => { if (navigator.vibrate) navigator.vibrate(60); closeScanner(); lookupBarcode(code); }, () => {});
-  } catch (e) {
-    $("#scanHint").textContent = T.camDenied;
+  const formats = [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.UPC_A, Html5QrcodeSupportedFormats.UPC_E];
+  scanner = new Html5Qrcode("reader", { formatsToSupport: formats, verbose: false, experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+  let done = false;
+  const onCode = code => {
+    if (done) return; done = true;
+    if (navigator.vibrate) navigator.vibrate(60);
+    closeScanner(); lookupBarcode(code);
+  };
+  const cfg = { fps: 15, qrbox: (w, h) => ({ width: Math.round(Math.min(w * 0.9, 340)), height: Math.round(Math.min(h * 0.45, 170)) }), disableFlip: true };
+  const attempts = [
+    () => scanner.start({ facingMode: "environment" }, { ...cfg, videoConstraints: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } } }, onCode, () => {}),
+    () => scanner.start({ facingMode: "environment" }, cfg, onCode, () => {}),
+    async () => { const cams = await Html5Qrcode.getCameras(); if (!cams.length) throw new Error("no camera"); const back = cams.find(c => /back|arri[eè]re|rear|environment/i.test(c.label)) || cams[cams.length - 1]; return scanner.start(back.id, cfg, onCode, () => {}); },
+  ];
+  let lastErr;
+  for (const a of attempts) {
+    try { await a(); $("#scanSheet").classList.add("live"); return; }
+    catch (e) { lastErr = e; try { if (scanner.isScanning) await scanner.stop(); } catch (x) {} }
   }
+  const msg = String(lastErr?.name || lastErr?.message || lastErr || "");
+  $("#scanHint").textContent = T.camDenied + (msg ? " (" + msg.slice(0, 80) + ")" : "");
 }
 /* Fallback: decode a barcode from a still photo (works even if live camera is blocked) */
 $("#scanPhotoBtn").addEventListener("click", () => { $("#scanPhotoInput").value = ""; $("#scanPhotoInput").click(); });
@@ -195,7 +228,7 @@ $("#scanPhotoInput").addEventListener("change", async e => {
 });
 
 async function closeScanner() {
-  $("#scanSheet").hidden = true;
+  $("#scanSheet").hidden = true; $("#scanSheet").classList.remove("live");
   if (scanner) { try { if (scanner.isScanning) await scanner.stop(); scanner.clear(); } catch (e) {} scanner = null; }
 }
 
@@ -364,17 +397,53 @@ function renderHistory() {
     renderResult(x.res, { ...x.meta, img: x.img });
   };
 }
+let diaryLevel = null, diarySym = new Set();
 function renderDiary() {
   const r = store.get("react", []);
-  if (!r.length) { $("#diary").innerHTML = `<div class="empty"><span class="big">📒</span>${esc(T.diaryEmpty)}</div>`; return; }
-  const by = {};
-  for (const x of r) { const o = by[x.key] ||= { name: x.name, emoji: x.emoji, n: 0, sum: 0, bad: 0, last: 0 }; o.n++; o.sum += x.level; if (x.level === 2) o.bad++; o.last = Math.max(o.last, x.ts); }
-  const all = Object.values(by).map(o => ({ ...o, avg: o.sum / o.n }));
-  const trig = all.filter(o => o.avg >= 1).sort((a, b) => b.avg - a.avg || b.n - a.n);
-  const safe = all.filter(o => o.avg < 1).sort((a, b) => a.avg - b.avg || b.n - a.n);
-  const row = o => `<div class="row"><span class="em">${esc(o.emoji)}</span><span class="t">${esc(o.name)}<small>${o.n} ${esc(T.reactions)} · ${esc(T.lastSeen)} ${esc(fmtDate(o.last))}</small></span><span>${o.avg >= 1.5 ? "😣" : o.avg >= 0.75 ? "😐" : "😊"}</span></div>`;
-  $("#diary").innerHTML = (trig.length ? `<div class="list-h">${esc(T.myTriggers)}</div><div class="list">${trig.map(row).join("")}</div>` : "") +
-    (safe.length ? `<div class="list-h">${esc(T.mySafe)}</div><div class="list">${safe.map(row).join("")}</div>` : "");
+  const hist = store.get("hist", []);
+  const names = [...new Set(hist.map(h => h.name))].slice(0, 30);
+  const form = `<div class="list-h">${esc(T.addReaction)}</div>
+    <div class="list"><div class="group" style="margin:0">
+      <div class="field block"><label for="dFood">${esc(T.whatAte)}</label>
+        <input id="dFood" list="dFoodList" autocomplete="off" placeholder="${esc(T.whatAtePh)}">
+        <datalist id="dFoodList">${names.map(n => `<option value="${esc(n)}">`).join("")}</datalist></div>
+      <h3 style="padding-top:6px">${esc(T.howFelt)}</h3>
+      <div class="felt" id="dFelt">${T.felt.map((f, i) => `<button data-l="${i}" class="${diaryLevel === i ? "on" : ""}"><span>${["😊", "😐", "😣"][i]}</span>${esc(f)}</button>`).join("")}</div>
+      <h3 style="padding-top:0">${esc(T.symptoms)}</h3>
+      <div class="chips" id="dSym" style="padding:4px 16px 12px">${T.symList.map((x, i) => `<button class="chip ${diarySym.has(i) ? "on" : ""}" data-i="${i}">${esc(x)}</button>`).join("")}</div>
+      <div style="padding:0 16px 16px"><button class="btn full" id="dSave">${esc(T.saveReaction)}</button></div>
+    </div></div>`;
+  let body = "";
+  if (!r.length) body = `<div class="empty" style="padding-top:20px"><span class="big">📒</span>${esc(T.diaryEmpty)}</div>`;
+  else {
+    const by = {};
+    for (const x of r) { const o = by[x.key] ||= { name: x.name, emoji: x.emoji, n: 0, sum: 0, last: 0 }; o.n++; o.sum += x.level; o.last = Math.max(o.last, x.ts); }
+    const all = Object.values(by).map(o => ({ ...o, avg: o.sum / o.n }));
+    const trig = all.filter(o => o.avg >= 1).sort((a, b) => b.avg - a.avg || b.n - a.n);
+    const safe = all.filter(o => o.avg < 1).sort((a, b) => a.avg - b.avg || b.n - a.n);
+    const row = o => `<div class="row"><span class="em">${esc(o.emoji || "🍽️")}</span><span class="t">${esc(o.name)}<small>${o.n} ${esc(T.reactions)} · ${esc(T.lastSeen)} ${esc(fmtDate(o.last))}</small></span><span>${o.avg >= 1.5 ? "😣" : o.avg >= 0.75 ? "😐" : "😊"}</span></div>`;
+    const recent = r.map((x, i) => ({ ...x, i })).reverse().slice(0, 30);
+    body = (trig.length ? `<div class="list-h">${esc(T.myTriggers)}</div><div class="list">${trig.map(row).join("")}</div>` : "") +
+      (safe.length ? `<div class="list-h">${esc(T.mySafe)}</div><div class="list">${safe.map(row).join("")}</div>` : "") +
+      `<div class="list-h">${esc(T.journal)}</div><div class="list" id="dLog">${recent.map(x => `<div class="row"><span class="em">${["😊", "😐", "😣"][x.level]}</span><span class="t">${esc(x.name)}<small>${esc(fmtDate(x.ts))}${x.sym?.length ? " · " + esc(x.sym.map(i => T.symList[i]).join(", ")) : ""}</small></span><button class="link" data-del="${x.i}" aria-label="${esc(T.del)}">✕</button></div>`).join("")}</div>`;
+  }
+  $("#diary").innerHTML = form + body;
+  $("#dFelt").onclick = e => { const b = e.target.closest("button"); if (!b) return; diaryLevel = +b.dataset.l; document.querySelectorAll("#dFelt button").forEach(x => x.classList.toggle("on", x === b)); };
+  $("#dSym").onclick = e => { const b = e.target.closest("button"); if (!b) return; const i = +b.dataset.i; diarySym.has(i) ? diarySym.delete(i) : diarySym.add(i); b.classList.toggle("on"); };
+  $("#dSave").onclick = () => {
+    const name = $("#dFood").value.trim();
+    if (!name) { toast(T.needFood); $("#dFood").focus(); return; }
+    if (diaryLevel === null) { toast(T.needFelt); return; }
+    const h = hist.find(x => normalize(x.name) === normalize(name));
+    const f = !h && searchFoods(name, lang)[0];
+    const key = h ? h.key : (f && normalize(displayName(f, lang)) === normalize(name) ? "food:" + f.id : "text:" + normalize(name));
+    const list = store.get("react", []);
+    list.push({ key, name: h ? h.name : name.charAt(0).toUpperCase() + name.slice(1), emoji: h ? h.emoji : (f ? f.emoji : "🍽️"), level: diaryLevel, sym: [...diarySym], ts: Date.now() });
+    store.set("react", list.slice(-500));
+    diaryLevel = null; diarySym = new Set();
+    toast(T.saved); renderDiary();
+  };
+  const log = $("#dLog"); if (log) log.onclick = e => { const b = e.target.closest("[data-del]"); if (!b) return; const list = store.get("react", []); list.splice(+b.dataset.del, 1); store.set("react", list); renderDiary(); };
 }
 
 /* ---------- settings ---------- */
@@ -422,6 +491,8 @@ function renderSettings() {
 
 /* ---------- first launch: API key ---------- */
 function renderWelcome() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+  $("#wInstall").hidden = !(ios && !standalone);
   $("#wSteps").innerHTML = T.keyHelp.map((s, i) => `<li>${i === 0 ? `<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">${esc(s)}</a>` : esc(s)}</li>`).join("");
 }
 $("#wGo").addEventListener("click", async () => {
@@ -435,9 +506,15 @@ $("#wGo").addEventListener("click", async () => {
 $("#wSkip").addEventListener("click", () => { store.set("onboarded", true); renderHome(); showView("check"); });
 
 /* ---------- boot ---------- */
-applyI18n();
-renderWelcome();
-if (!getKey() && !store.get("onboarded", false)) showView("welcome");
+(async () => {
+  await Promise.race([durableRestore(), new Promise(r => setTimeout(r, 1500))]);
+  lang = store.get("lang", lang);
+  applyI18n();
+  renderWelcome();
+  if (!getKey() && !store.get("onboarded", false)) showView("welcome");
+  if (getKey()) durableSave();
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+})();
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (e) {}
 }

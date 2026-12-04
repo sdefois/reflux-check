@@ -200,3 +200,13 @@ body.onboarding .tabbar { display: none; }
 .comp-row small { color: var(--ink3); font-size: 14px; }
 .cdot { width: 10px; height: 10px; border-radius: 50%; flex: none; transform: translateY(-1px); }
 .cdot.good { background: var(--green); } .cdot.limit { background: var(--orange); } .cdot.avoid { background: var(--red); }
+.reader-wrap { position: relative; border-radius: 14px; overflow: hidden; background: #000; }
+#reader { min-height: 300px; }
+#reader video { width: 100% !important; object-fit: cover; }
+.scanline { display: none; position: absolute; left: 10%; right: 10%; top: 50%; height: 2px; background: #FF3B30; box-shadow: 0 0 10px #FF3B30; animation: scan 1.6s ease-in-out infinite alternate; pointer-events: none; }
+.sheet-backdrop.live .scanline { display: block; }
+@keyframes scan { from { transform: translateY(-50px); } to { transform: translateY(50px); } }
+@media (prefers-reduced-motion: reduce) { .scanline { animation: none; } }
+.chip.on { background: var(--accent); color: var(--accent-ink); }
+#dSym .chip { background: var(--card2); }
+#dSym .chip.on { background: var(--accent); }
