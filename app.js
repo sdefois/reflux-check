@@ -8,7 +8,7 @@ const store = {
 };
 /* iOS home-screen apps can lose localStorage if the app is closed right after saving.
    Settings are therefore also written to IndexedDB and Cache Storage (both committed to disk) and restored at launch. */
-const DURABLE_KEYS = ["key", "onboarded", "visited", "profile", "lang", "react", "fav", "hist"];
+const DURABLE_KEYS = ["key", "onboarded", "visited", "langV", "profile", "lang", "react", "fav", "hist"];
 const SETTINGS_URL = "rc-settings.json";
 function idb() {
   return new Promise((res, rej) => { const r = indexedDB.open("reflux-check", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -26,7 +26,9 @@ async function durableRestore() {
   if (data) for (const k of DURABLE_KEYS) if (data[k] !== undefined && localStorage.getItem("rc_" + k) == null) { try { localStorage.setItem("rc_" + k, JSON.stringify(data[k])); } catch (e) {} }
 }
 
-let lang = store.get("lang", (navigator.language || "fr").toLowerCase().startsWith("fr") ? "fr" : "en");
+// App language is English by default (Seb's choice); French stays available in Settings.
+if (store.get("langV", 0) < 2) { store.set("lang", "en"); store.set("langV", 2); }
+let lang = store.get("lang", "en");
 let T = I18N[lang];
 const defaultProfile = { age: 55, dose: "20 mg", nexiumTime: "07:30", notes: "" };
 const profile = () => Object.assign({}, defaultProfile, store.get("profile", {}));
@@ -510,7 +512,8 @@ $("#wSkip").addEventListener("click", () => { store.set("onboarded", true); rend
   const t0 = Date.now();
   $("#splashText").textContent = (store.get("visited", false) || getKey()) ? T.splashBack : T.splashNew;
   await Promise.race([durableRestore(), new Promise(r => setTimeout(r, 1500))]);
-  lang = store.get("lang", lang); T = I18N[lang];
+  if (store.get("langV", 0) < 2) { store.set("lang", "en"); store.set("langV", 2); }
+  lang = store.get("lang", "en"); T = I18N[lang];
   const back = store.get("visited", false) || !!getKey() || store.get("onboarded", false);
   $("#splashText").textContent = back ? T.splashBack : T.splashNew;
   applyI18n();
