@@ -205,8 +205,15 @@ async function lookupBarcode(code) {
   showLoading(T.lookup);
   try {
     const fields = "product_name,product_name_fr,product_name_en,generic_name,brands,ingredients_text,ingredients_text_fr,ingredients_text_en,nutriments,nova_group,categories,categories_tags,image_front_small_url,quantity";
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`);
-    const j = await r.json();
+    let j = null, lastErr = null;
+    for (const host of ["https://world.openfoodfacts.org", "https://fr.openfoodfacts.org", "https://world.openfoodfacts.net"]) {
+      try {
+        const r = await fetch(`${host}/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`);
+        if (!r.ok && r.status !== 404) throw new Error("HTTP " + r.status);
+        j = await r.json(); if (j && j.product) break;
+      } catch (err) { lastErr = err; }
+    }
+    if (!j) throw lastErr || new Error("Open Food Facts");
     if (id !== reqId) return;
     if (!j.product || j.status === 0) return showMessage(esc(T.notFound) + ` <small>(${esc(code)})</small>`);
     const p = j.product;
@@ -225,7 +232,7 @@ Ingredients: ${ings || "not listed"}.
 Per 100 g: fat ${n.fat_100g ?? "?"} g (saturated ${n["saturated-fat_100g"] ?? "?"} g), sugars ${n.sugars_100g ?? "?"} g, fibre ${n.fiber_100g ?? "?"} g, salt ${n.salt_100g ?? "?"} g. NOVA group ${p.nova_group ?? "?"}.`);
   } catch (e) {
     if (id !== reqId) return;
-    showMessage(esc(T.offline) + ` <small>(${esc(e.message)})</small>`);
+    showMessage(esc(navigator.onLine ? T.offUnreachable : T.offline) + ` <small>(${esc(e.message)})</small>`);
   }
 }
 
