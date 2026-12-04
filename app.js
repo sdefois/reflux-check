@@ -26,9 +26,9 @@ async function durableRestore() {
   if (data) for (const k of DURABLE_KEYS) if (data[k] !== undefined && localStorage.getItem("rc_" + k) == null) { try { localStorage.setItem("rc_" + k, JSON.stringify(data[k])); } catch (e) {} }
 }
 
-// App language is English by default (Seb's choice); French stays available in Settings.
-if (store.get("langV", 0) < 2) { store.set("lang", "en"); store.set("langV", 2); }
-let lang = store.get("lang", "en");
+// App language is French (Sandrine's choice); the splash greeting stays in English. English stays available in Settings.
+if (store.get("langV", 0) < 3) { store.set("lang", "fr"); store.set("langV", 3); }
+let lang = store.get("lang", "fr");
 let T = I18N[lang];
 const defaultProfile = { age: 55, dose: "20 mg", nexiumTime: "07:30", notes: "" };
 const profile = () => Object.assign({}, defaultProfile, store.get("profile", {}));
@@ -512,8 +512,8 @@ $("#wSkip").addEventListener("click", () => { store.set("onboarded", true); rend
   const t0 = Date.now();
   $("#splashText").textContent = (store.get("visited", false) || getKey()) ? T.splashBack : T.splashNew;
   await Promise.race([durableRestore(), new Promise(r => setTimeout(r, 1500))]);
-  if (store.get("langV", 0) < 2) { store.set("lang", "en"); store.set("langV", 2); }
-  lang = store.get("lang", "en"); T = I18N[lang];
+  if (store.get("langV", 0) < 3) { store.set("lang", "fr"); store.set("langV", 3); }
+  lang = store.get("lang", "fr"); T = I18N[lang];
   const back = store.get("visited", false) || !!getKey() || store.get("onboarded", false);
   $("#splashText").textContent = back ? T.splashBack : T.splashNew;
   applyI18n();
