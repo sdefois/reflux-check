@@ -1,6 +1,6 @@
 /* App shell cache: the app opens instantly; lookups and AI still need wifi or cellular. */
-const CACHE = "reflux-check-v13";
-const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest", "knowledge.js", "i18n.js", "ai.js", "app.js", "html5-qrcode.min.js", "icon-180.png", "icon-192.png", "icon-512.png", "favicon-32.png"];
+const CACHE = "reflux-check-v14";
+const SHELL = ["./", "index.html", "styles.css", "manifest.webmanifest", "knowledge.js", "ciqual-data.js", "french.js", "i18n.js", "ai.js", "app.js", "html5-qrcode.min.js", "icon-180.png", "icon-192.png", "icon-512.png", "favicon-32.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== "reflux-check-settings").map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {

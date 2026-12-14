@@ -8,7 +8,7 @@ const store = {
 };
 /* iOS home-screen apps can lose localStorage if the app is closed right after saving.
    Settings are therefore also written to IndexedDB and Cache Storage (both committed to disk) and restored at launch. */
-const DURABLE_KEYS = ["key", "onboarded", "visited", "langV", "profile", "lang", "react", "fav", "hist"];
+const DURABLE_KEYS = ["key", "onboarded", "visited", "langV", "profile", "lang", "react", "fav", "hist", "news"];
 const SETTINGS_URL = "rc-settings.json";
 function idb() {
   return new Promise((res, rej) => { const r = indexedDB.open("reflux-check", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -96,11 +96,11 @@ q.addEventListener("input", () => {
   const v = q.value.trim();
   $("#qClear").hidden = !v;
   if (!v) { sug.hidden = true; return; }
-  const m = searchFoods(v, lang).slice(0, 6);
-  let html = m.map(f => {
-    const vd = verdictFromTags(f.tags, f.v).verdict;
-    return `<button data-id="${f.id}"><span class="em">${f.emoji}</span><span>${esc(displayName(f, lang))}</span><span class="dot" style="background:var(--${vd === "good" ? "green" : vd === "limit" ? "orange" : "red"})"></span></button>`;
-  }).join("");
+  const m = searchFoods(v, lang).slice(0, 5);
+  const dot = vd => `<span class="dot" style="background:var(--${vd === "good" ? "green" : vd === "limit" ? "orange" : "red"})"></span>`;
+  let html = m.map(f => `<button data-id="${f.id}"><span class="em">${f.emoji}</span><span>${esc(displayName(f, lang))}</span>${dot(verdictFromTags(f.tags, f.v).verdict)}</button>`).join("");
+  const cq = v.length >= 3 ? ciqualSearch(v, m.length ? 3 : 5) : [];
+  html += cq.map(c => `<button data-cq="${c.row[0]}"><span class="em">🇫🇷</span><span>${esc(c.row[1])}<small class="src-tag">Ciqual</small></span>${dot(ciqualAssessment(c.row, lang).verdict)}</button>`).join("");
   if (getKey()) html += `<button data-ai="1"><span class="em">✨</span><span>${esc(T.askAI)} : « ${esc(v)} »</span></button>`;
   sug.innerHTML = html; sug.hidden = !html;
 });
@@ -108,6 +108,7 @@ sug.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   sug.hidden = true; q.blur();
   if (b.dataset.id) showFood(FOODS.find(f => f.id === b.dataset.id));
+  else if (b.dataset.cq) showCiqual(ciqualByCode(b.dataset.cq));
   else aiText(q.value.trim());
 });
 q.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); sug.hidden = true; q.blur(); runSearch(q.value.trim()); } });
@@ -119,7 +120,11 @@ function runSearch(v) {
   if (/^\d{8,14}$/.test(v)) return lookupBarcode(v);
   const m = searchFoods(v, lang);
   const exact = m[0] && (m[0].fr + "|" + m[0].en).split("|").some(n => normalize(n) === normalize(v));
-  if (m[0] && (exact || !getKey())) return showFood(m[0]);
+  const prefix = m[0] && (m[0].fr + "|" + m[0].en).split("|").some(n => normalize(n).startsWith(normalize(v)));
+  if (m[0] && (exact || prefix)) return showFood(m[0]);
+  const cq = ciqualBest(v);
+  if (cq) return showCiqual(cq, v);
+  if (m[0] && !getKey()) return showFood(m[0]);
   if (getKey()) return aiText(v);
   showMessage(`<b>${esc(T.noMatch)}</b><br>${esc(T.noMatchKey)}`, true);
 }
@@ -140,11 +145,22 @@ function showLoading(text, meta) {
 function showFood(f) {
   const name = displayName(f, lang);
   q.value = name; $("#qClear").hidden = false;
-  const res = localAssessment(name, f.tags, f.v, lang);
-  const meta = { key: "food:" + f.id, emoji: f.emoji };
+  const row = ciqualForFood(f);
+  const res = foodWithCiqual(f, row, lang);
+  const meta = { key: "food:" + f.id, emoji: f.emoji, ciqual: row ? ciqualFacts(row) : null };
   renderResult(res, meta);
   saveHistory(meta, res);
-  if (getKey() && navigator.onLine) refineWithAI(meta, res, `Food, drink or dish: ${name} (${lang === "fr" ? f.en.split("|")[0] : f.fr.split("|")[0]}).`);
+  if (getKey() && navigator.onLine) refineWithAI(meta, res, `Food, drink or dish: ${name} (${lang === "fr" ? f.en.split("|")[0] : f.fr.split("|")[0]}).${meta.ciqual ? "\n" + ciqualPrompt(meta.ciqual) : ""}`);
+}
+/* Food found in the French Ciqual table (ANSES) */
+function showCiqual(row, typed) {
+  if (!row) return;
+  q.value = row[1]; $("#qClear").hidden = false;
+  const res = ciqualAssessment(row, lang);
+  const meta = { key: "cq:" + row[0], emoji: "🇫🇷", ciqual: ciqualFacts(row) };
+  renderResult(res, meta);
+  saveHistory(meta, res);
+  if (getKey() && navigator.onLine) refineWithAI(meta, res, `Food, drink or dish: ${typed && normalize(typed) !== normalize(row[1]) ? typed + " (matched in the French table as: " + row[1] + ")" : row[1]}.\n${ciqualPrompt(meta.ciqual)}`);
 }
 
 async function aiText(text) {
@@ -239,9 +255,9 @@ async function lookupBarcode(code) {
   const id = ++reqId;
   showLoading(T.lookup);
   try {
-    const fields = "product_name,product_name_fr,product_name_en,generic_name,brands,ingredients_text,ingredients_text_fr,ingredients_text_en,nutriments,nova_group,categories,categories_tags,image_front_small_url,quantity";
+    const fields = "nutriscore_grade,product_name,product_name_fr,product_name_en,generic_name,brands,ingredients_text,ingredients_text_fr,ingredients_text_en,nutriments,nova_group,categories,categories_tags,image_front_small_url,quantity";
     let j = null, lastErr = null;
-    for (const host of ["https://world.openfoodfacts.org", "https://fr.openfoodfacts.org", "https://world.openfoodfacts.net"]) {
+    for (const host of ["https://fr.openfoodfacts.org", "https://world.openfoodfacts.org", "https://world.openfoodfacts.net"]) {
       try {
         const r = await fetch(`${host}/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`);
         if (!r.ok && r.status !== 404) throw new Error("HTTP " + r.status);
@@ -311,9 +327,16 @@ function shrinkImage(file) {
 /* ---------- result rendering ---------- */
 function list(items) { return `<ul>${items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>`; }
 function group(title, icon, body, cls = "") { return body ? `<div class="group ${cls}"><h3>${icon} ${esc(title)}</h3>${body}</div>` : ""; }
+/* 5 levels: 1 very low … 5 very high */
 function meterHTML(label, lvl) {
-  lvl = Math.max(0, Math.min(3, lvl | 0));
-  return `<div class="meter"><div class="m-l">${esc(label)}</div><div class="m-v">${esc(T.lvl[lvl])}</div><div class="bars l${lvl}"><i></i><i></i><i></i></div></div>`;
+  lvl = Math.max(1, Math.min(5, lvl | 0));
+  return `<div class="meter"><div class="m-l">${esc(label)}</div><div class="m-v">${esc(T.lvl[lvl - 1])}</div><div class="bars five l${lvl}" role="img" aria-label="${esc(T.lvl[lvl - 1])} (${lvl}/5)"><i></i><i></i><i></i><i></i><i></i></div></div>`;
+}
+function ciqualHTML(c) {
+  if (!c) return "";
+  const cell = (v, label) => `<div><b>${v == null ? "–" : String(Math.round(v * 10) / 10).replace(".", lang === "fr" ? "," : ".")}</b>${esc(label)}</div>`;
+  const L = T.cq;
+  return group(L.title, "🇫🇷", `<p class="muted" style="padding-bottom:4px">${esc(c.name)}</p><div class="nutri six">${cell(c.fat, L.fat)}${cell(c.acid, L.acid)}${cell(c.fib, L.fib)}${cell(c.lac, L.lac)}${cell(c.fru != null && c.glu != null ? Math.max(0, c.fru - c.glu) : null, L.fru)}${cell(c.pol, L.pol)}</div><p class="muted" style="padding-top:0">${esc(L.per)}</p>`);
 }
 
 function renderResult(res, meta) {
@@ -332,11 +355,11 @@ function renderResult(res, meta) {
         <div class="res-img">${meta.img ? `<img src="${esc(meta.img)}" alt="">` : esc(meta.emoji || "🍽️")}</div>
         <div>
           <h2 class="res-title">${esc(res.name)}</h2>
-          <div class="res-meta">${res.origin === "ai" ? `<span class="badge ai">✨ ${esc(T.aiBadge)}</span>` : `<span class="badge">📚 ${esc(T.localBadge)}</span>`}</div>
+          <div class="res-meta">${res.origin === "ai" ? `<span class="badge ai">✨ ${esc(T.aiBadge)}</span>` : `<span class="badge">📚 ${esc(T.localBadge)}</span>`}${meta.ciqual ? `<span class="badge fr">🇫🇷 Ciqual</span>` : ""}${meta.product ? `<span class="badge fr">🇫🇷 Open Food Facts</span>` : ""}</div>
         </div>
       </div>
       <div class="verdict ${v}"><span class="v-ico">${vIco}</span><div><div class="v-label">${esc(T[v])}</div><div class="v-sum">${esc(res.summary)}</div></div></div>
-      <div class="meters">${meterHTML(T.refluxRisk, res.reflux_level)}${meterHTML(T.bloatRisk, res.bloating_level)}</div>
+      <div class="meters">${meterHTML(T.refluxRisk, level5(res, "reflux_level"))}${meterHTML(T.bloatRisk, level5(res, "bloating_level"))}</div>
     </div>
     ${res.identified?.length ? group(T.identified, "📷", list(res.identified)) : ""}
     ${res.components?.length ? group(T.composition, "🥘", `<div class="comp">${res.components.map(c => `<div class="comp-row"><span class="cdot ${["good","limit","avoid"].includes(c.verdict) ? c.verdict : "limit"}"></span><span><b>${esc(c.item)}</b>${c.note ? ` <small>${esc(c.note)}</small>` : ""}</span></div>`).join("")}</div>${res.cooking_method ? `<p class="muted" style="padding-top:4px">🍳 ${esc(res.cooking_method)}</p>` : ""}`) : ""}
@@ -350,6 +373,7 @@ function renderResult(res, meta) {
     ${res.nexium_note ? group(T.nexium, "💊", `<p>${esc(res.nexium_note)}</p>`, "nex") : ""}
     ${res.tips?.length ? group(T.tips, "💡", list(res.tips)) : ""}
     ${productHTML}
+    ${ciqualHTML(meta.ciqual)}
     <div class="group"><h3>🙂 ${esc(T.howFelt)}</h3><div class="felt">${T.felt.map((f, i) => `<button data-l="${i}" class="${reacted && reacted.level === i ? "on" : ""}"><span>${["😊", "😐", "😣"][i]}</span>${esc(f)}</button>`).join("")}</div></div>
     ${srcs.length ? group(T.sources, "📖", `<div class="src">${srcs.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)} ↗</a>`).join("")}</div>`) : ""}
     <div class="res-tools"><button class="btn gray full" id="favBtn">${fav ? "★ " + esc(T.unfav) : "☆ " + esc(T.fav)}</button><button class="btn gray" id="closeRes">${esc(T.close)}</button></div>
@@ -525,8 +549,39 @@ $("#wSkip").addEventListener("click", () => { store.set("onboarded", true); rend
   $("#splash").classList.add("out");
   setTimeout(() => $("#splash").remove(), 800);
   if (getKey()) durableSave();
+  showNews();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 })();
+/* One-time message (always in French, Sandrine's language) after an update */
+const NEWS_ID = 1;
+function showNews() {
+  if (store.get("news", 0) >= NEWS_ID) return;
+  if (document.body.classList.contains("onboarding")) return; // shown at the next launch instead
+  store.set("news", NEWS_ID);
+  const el = document.createElement("div");
+  el.className = "sheet-backdrop news"; el.setAttribute("role", "dialog");
+  el.innerHTML = `<div class="sheet news-card"><div class="news-flag">🇫🇷</div><h2>Nouveau : des sources de données françaises</h2>
+    <p>De nouvelles sources françaises ont été ajoutées pour des analyses plus précises :</p>
+    <ul><li><b>Table Ciqual de l'ANSES</b> : la composition de plus de 3 000 aliments consommés en France (graisses, acidité, lactose, fructose, polyols…).</li>
+    <li><b>Open Food Facts France</b> en priorité pour les produits scannés.</li>
+    <li><b>Recommandations des gastro-entérologues français</b> (SNFGE / FMC-HGE, VIDAL).</li></ul>
+    <p>Les jauges <b>Reflux</b> et <b>Ballonnements</b> ont maintenant <b>5 niveaux</b>, de « Très faible » à « Très élevé ».</p>
+    <button class="btn full" id="newsOk">Super, merci !</button></div>`;
+  document.body.appendChild(el);
+  el.querySelector("#newsOk").onclick = () => el.remove();
+}
+
+/* Updates arrive on a normal tap on the icon: files are fetched network-first by the service worker,
+   and if the app was only resumed from the background, a newer published version triggers a reload. */
+const APP_VERSION = "14";
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !navigator.onLine || location.protocol !== "https:") return;
+  try {
+    const r = await fetch("version.json?t=" + Date.now(), { cache: "no-store" });
+    const j = await r.json();
+    if (j.v && j.v !== APP_VERSION && !current && !q.value && $("#scanSheet").hidden) location.reload();
+  } catch (e) {}
+});
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   try { navigator.serviceWorker.register("sw.js").catch(() => {}); } catch (e) {}
 }

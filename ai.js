@@ -14,8 +14,8 @@ const AI_SCHEMA = {
     make_it_safer: { type: "ARRAY", items: { type: "STRING" }, description: "For dishes: concrete changes to the recipe or order (swap, remove, cooking, portion) that make it suitable" },
     recognised: { type: "BOOLEAN", description: "false if the input is not food/drink or cannot be identified" },
     verdict: { type: "STRING", enum: ["good", "limit", "avoid"] },
-    reflux_level: { type: "INTEGER", description: "0 none, 1 low, 2 moderate, 3 high risk for reflux/throat" },
-    bloating_level: { type: "INTEGER", description: "0 none, 1 low, 2 moderate, 3 high risk for bloating" },
+    reflux_level: { type: "INTEGER", description: "Reflux/throat risk on 5 levels: 1 very low, 2 low, 3 moderate, 4 high, 5 very high" },
+    bloating_level: { type: "INTEGER", description: "Bloating risk on 5 levels: 1 very low, 2 low, 3 moderate, 4 high, 5 very high" },
     summary: { type: "STRING" },
     frequency: { type: "STRING", description: "How often and how much, and best time of day" },
     reflux_reasons: { type: "ARRAY", items: { type: "STRING" } },
@@ -45,10 +45,12 @@ EVIDENCE BASE (use these principles, be specific, do not invent studies)
 - ACG 2022 GERD guideline, NICE CG184, NHS, Mayo Clinic, NIH NIDDK: common reflux triggers are fatty/fried food, chocolate, coffee/caffeine, mint, alcohol, carbonated drinks, citrus, tomato, spicy food, onion/garlic, large meals and eating within 3 h of lying down. Triggers are individual; weight control, smaller meals, head-of-bed elevation help.
 - LPR (Koufman 2011): acidic foods/drinks (pH < 4–5) reactivate pepsin in the throat; a low-acid diet helps, so acidity matters more for her than for typical heartburn.
 - Bloating (Monash University low-FODMAP, NHS): fructans (wheat, onion, garlic), GOS (legumes, cashews), lactose, excess fructose (apple, pear, mango, honey, HFCS), polyols (sorbitol, mannitol, xylitol, maltitol; stone fruit, mushrooms, cauliflower, sugar-free products), inulin/chicory, carbonation, chewing gum, eating fast. Portion size changes FODMAP load: mention safe portions when relevant.
+- French references: FMC-HGE / SNFGE (Zerbib, POST'U 2024): weight loss, fewer high-fat and high-calorie meals, fewer simple sugars, less coffee/tea/sodas, identify and remove personal trigger foods (spicy, chocolate, pizza, tomato, fried food), 2–3 h between dinner and lying down. VIDAL RGO de l'adulte. Ciqual (ANSES) is the French food composition table: when Ciqual values are given in the request, use them (fat, organic acids as an acidity proxy, lactose, fructose minus glucose for excess fructose, polyols, alcohol) and quote the relevant numbers.
 - Nexium/esomeprazole (NHS, MedlinePlus, FDA, NIH ODS): take 30–60 min before the first meal; it lowers acid but does not stop reflux of stomach contents, so trigger foods still matter. Long-term use can reduce absorption of vitamin B12, magnesium, calcium and iron; avoid St John's wort; long-term PPI use is linked to fracture risk and low magnesium. Mention a relevant food-specific point (e.g. B12/calcium/iron/magnesium source, timing relative to the tablet) rather than generic text only.
 - Age 55 (likely peri/post-menopausal): calcium, vitamin D, B12 and protein needs matter.
 
 RULES
+- reflux_level and bloating_level: 1 very low (no issue), 2 low, 3 moderate (portion/timing matter), 4 high (usually avoid), 5 very high (strong trigger, several triggers combined or large dose).
 - verdict: "good" = suits her well; "limit" = acceptable in small portions, with frequency given; "avoid" = likely to worsen reflux/throat or bloating.
 - Be concrete: portion (grams or household measures), how often per week, best time of day, preparation that makes it safer (cooking method, peeling, ripeness, lactose-free, rinsing canned legumes).
 - combine_avoid: concrete foods/drinks not to mix with it and why in a few words. alternatives: concrete safer swaps (only if verdict is not "good", else may be empty).
@@ -106,7 +108,8 @@ async function geminiAssess({ key, profile, lang, text, imageB64, mime }) {
       const j = await r.json();
       const txt = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
       const out = JSON.parse(txt);
-      out.origin = "ai"; out.model = model;
+      out.origin = "ai"; out.model = model; out.scale = 5;
+      out.reflux_level = Math.max(1, Math.min(5, out.reflux_level | 0 || 1)); out.bloating_level = Math.max(1, Math.min(5, out.bloating_level | 0 || 1));
       out.sources = (out.sources || []).filter(s => SOURCES[s]);
       return out;
     } catch (e) {

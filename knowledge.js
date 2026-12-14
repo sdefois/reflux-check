@@ -16,6 +16,11 @@ const SOURCES = {
   fda_mg: { title: "FDA: Low magnesium with long-term PPI use", url: "https://www.fda.gov/drugs/drug-safety-and-availability/fda-drug-safety-communication-low-magnesium-levels-can-be-associated-long-term-use-proton-pump" },
   ods_b12: { title: "NIH ODS: Vitamin B12 (PPIs reduce absorption)", url: "https://ods.od.nih.gov/factsheets/VitaminB12-HealthProfessional/" },
   koufman: { title: "Koufman JA. Low-acid diet for recalcitrant laryngopharyngeal reflux (Ann Otol Rhinol Laryngol, 2011)", url: "https://pubmed.ncbi.nlm.nih.gov/21675590/" },
+  // French sources
+  ciqual: { title: "ANSES : table de composition nutritionnelle des aliments Ciqual (2025)", url: "https://ciqual.anses.fr/" },
+  off_fr: { title: "Open Food Facts France : composition des produits vendus en France", url: "https://fr.openfoodfacts.org/" },
+  fmc_rgo: { title: "Zerbib F. Quelles recommandations diététiques dans le RGO ? (FMC-HGE / SNFGE, POST'U 2024)", url: "https://www.fmcgastro.org/?p=30441" },
+  vidal_rgo: { title: "VIDAL : RGO de l'adulte, recommandations et prise en charge", url: "https://www.vidal.fr/maladies/recommandations/rgo-de-l-adulte-1661.html" },
 };
 
 const TAGS = {
@@ -82,6 +87,18 @@ const TAGS = {
   gum: { r: 0, b: 2, src: ["nhs_bloating"],
     fr: "Mâcher du chewing-gum fait avaler de l'air (et contient souvent des polyols).",
     en: "Chewing gum makes you swallow air (and often contains polyols)." },
+  highfat: { r: 3, b: 1, src: ["fmc_rgo", "mayo_gerd", "niddk"],
+    fr: "Très riche en graisses (plus de 17,5 g / 100 g) : relâche le sphincter de l'œsophage et ralentit la vidange de l'estomac.",
+    en: "Very high in fat (over 17.5 g per 100 g): relaxes the oesophageal sphincter and slows stomach emptying." },
+  acid_high: { r: 3, b: 0, src: ["koufman", "ciqual"],
+    fr: "Très acide (beaucoup d'acides organiques) : irrite fortement la gorge en cas de reflux laryngé.",
+    en: "Very acidic (high in organic acids): strongly irritates the throat in laryngopharyngeal reflux." },
+  acid_mild: { r: 1, b: 0, src: ["koufman", "ciqual"],
+    fr: "Légèrement acide : en général bien supporté en petite quantité, à éviter si la gorge est irritée.",
+    en: "Mildly acidic: usually fine in small amounts, avoid while the throat is irritated." },
+  lactose_low: { r: 0, b: 1, src: ["monash", "ciqual"],
+    fr: "Un peu de lactose : en général toléré en petite portion.",
+    en: "A little lactose: usually tolerated in a small portion." },
   sugary: { r: 1, b: 1, src: ["niddk"],
     fr: "Très sucré : à limiter, souvent associé à des graisses ou du chocolat.",
     en: "Very sugary: limit it; often paired with fat or chocolate." },
@@ -313,15 +330,25 @@ function displayName(f, lang) {
   return n.charAt(0).toUpperCase() + n.slice(1);
 }
 
-/* Compute verdict from tags */
+/* Compute verdict and 5-level indicators (1 very low … 5 very high) from tags.
+   Base level follows the worst tag (≤0 → 1, 1 → 2, 2 → 3, 3 → 4); a second strong trigger (≥2) adds one level. */
+function levelFrom(vals) {
+  const worst = Math.max(0, ...vals);
+  let lvl = [1, 2, 3, 4][worst] || 1;
+  if (worst >= 2 && vals.filter(x => x >= 2).length >= 2) lvl++;
+  else if (worst === 1 && vals.filter(x => x >= 1).length >= 3) lvl++;
+  return Math.min(5, lvl);
+}
 function verdictFromTags(tags, override) {
-  let r = 0, b = 0;
-  for (const t of tags) { const d = TAGS[t]; if (!d) continue; r = Math.max(r, d.r); b = Math.max(b, d.b); }
+  let r = 0, b = 0; const rs = [], bs = [];
+  for (const t of new Set(tags)) { const d = TAGS[t]; if (!d) continue; r = Math.max(r, d.r); b = Math.max(b, d.b); rs.push(d.r); bs.push(d.b); }
   const worst = Math.max(r, b);
   let v = worst >= 3 ? "avoid" : worst >= 2 ? "limit" : "good";
   if (override) v = override;
-  return { verdict: v, reflux: r, bloating: b };
+  return { verdict: v, reflux: r, bloating: b, refluxLevel: levelFrom(rs), bloatLevel: levelFrom(bs) };
 }
+/* Results saved before the 5-level update used 0–3 */
+function level5(res, k) { const v = res[k] | 0; return res.scale === 5 ? Math.max(1, Math.min(5, v || 1)) : [1, 2, 3, 4][Math.max(0, Math.min(3, v))]; }
 
 const FREQ = {
   good: { fr: "Peut être consommé tous les jours, en portions normales.", en: "Fine daily, in normal portions." },
@@ -384,8 +411,8 @@ const DISCLAIMER = {
 function localAssessment(name, tags, override, lang, extra = {}) {
   const L = lang === "fr" ? "fr" : "en";
   const uniq = [...new Set(tags)];
-  const { verdict, reflux, bloating } = verdictFromTags(uniq, override);
-  const refluxReasons = [], bloatReasons = [], positives = [], nexium = [], src = new Set(["nhs_reflux", "monash"]);
+  const { verdict, refluxLevel, bloatLevel } = verdictFromTags(uniq, override);
+  const refluxReasons = [], bloatReasons = [], positives = [], nexium = [], src = new Set(["fmc_rgo", "nhs_reflux", "monash"]);
   for (const t of uniq) {
     const d = TAGS[t]; if (!d) continue;
     d.src.forEach(s => src.add(s));
@@ -397,12 +424,15 @@ function localAssessment(name, tags, override, lang, extra = {}) {
   const combos = uniq.map(t => COMBOS[t]?.[L]).filter(Boolean);
   const alts = verdict === "good" ? [] : uniq.map(t => ALTS[t]?.[L]).filter(Boolean);
   if (extra.notes) refluxReasons.push(...extra.notes.map(n => n[L]));
+  if (extra.bnotes) bloatReasons.push(...extra.bnotes.map(n => n[L]));
+  (extra.src || []).forEach(s => src.add(s));
   src.add("nhs_esome");
   return {
     name,
     verdict,
-    reflux_level: reflux,
-    bloating_level: bloating,
+    reflux_level: Math.min(5, refluxLevel + (extra.rBump || 0)),
+    bloating_level: Math.min(5, bloatLevel + (extra.bBump || 0)),
+    scale: 5,
     frequency: FREQ[verdict][L],
     summary: summaryFor(verdict, L),
     reflux_reasons: refluxReasons,
@@ -436,7 +466,7 @@ function analyseProduct(p, lang) {
   const notes = [];
   const fat = num(n.fat_100g), sugar = num(n.sugars_100g), salt = num(n.salt_100g);
   if (fat != null) {
-    if (fat > 17.5) { tags.push("fried"); notes.push({ fr: `Très gras : ${fat} g de lipides / 100 g (seuil « élevé » : 17,5 g).`, en: `High fat: ${fat} g per 100 g (UK "high" threshold: 17.5 g).` }); }
+    if (fat > 17.5) { tags.push("highfat"); notes.push({ fr: `Très gras : ${fat} g de lipides / 100 g (seuil « élevé » : 17,5 g).`, en: `High fat: ${fat} g per 100 g (UK "high" threshold: 17.5 g).` }); }
     else if (fat > 8) tags.push("fatty");
   }
   if (sugar != null && sugar > 22.5) tags.push("sugary");
@@ -444,7 +474,7 @@ function analyseProduct(p, lang) {
   if ((p.nova_group || 0) >= 4) tags.push("processed");
   const isDrink = /beverage|boisson|drink/i.test(text);
   if (!tags.some(t => TAGS[t].r > 0 || TAGS[t].b > 0)) tags.push("lowacid");
-  const res = localAssessment(p.product_name || p.generic_name || "?", tags, null, lang, { notes });
+  const res = localAssessment(p.product_name || p.generic_name || "?", tags, null, lang, { notes, src: ["off_fr"] });
   if (isDrink && tags.includes("carbonated")) res.tips.push(lang === "fr" ? "Boisson gazeuse : laisser dégazer ou préférer l'eau plate." : "Fizzy drink: let it go flat or choose still water.");
   return res;
 }
