@@ -1,6 +1,8 @@
 /* Gemini (Google AI Studio free tier) client. The key is stored on the phone only. */
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
-const MODEL_PREFS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"];
+// Flash-Lite first (fastest, free tier); the bigger Flash models are the fallback if it errors.
+const MODEL_PREFS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash"];
+const MODELS_V = 2; // bump to drop the cached model order on phones
 
 const AI_SCHEMA = {
   type: "OBJECT",
@@ -27,6 +29,8 @@ const AI_SCHEMA = {
     tips: { type: "ARRAY", items: { type: "STRING" } },
     sources: { type: "ARRAY", items: { type: "STRING", enum: Object.keys(SOURCES) } },
   },
+  // verdict and summary first, so the streamed answer can be shown while the rest is written
+  propertyOrdering: ["name", "recognised", "verdict", "reflux_level", "bloating_level", "summary", "identified", "is_dish", "cooking_method", "components", "make_it_safer", "frequency", "reflux_reasons", "bloating_reasons", "benefits", "combine_avoid", "alternatives", "nexium_note", "tips", "sources"],
   required: ["name", "recognised", "verdict", "reflux_level", "bloating_level", "summary", "frequency", "reflux_reasons", "bloating_reasons", "combine_avoid", "alternatives", "nexium_note", "sources"],
 };
 
@@ -65,7 +69,7 @@ ${srcList}
 
 async function listModels(key) {
   const cached = JSON.parse(localStorage.getItem("rc_models") || "null");
-  if (cached && cached.key === key.slice(-6) && Date.now() - cached.t < 3 * 864e5) return cached.models;
+  if (cached && cached.key === key.slice(-6) && cached.v === MODELS_V && Date.now() - cached.t < 3 * 864e5) return cached.models;
   const r = await fetch(`${GEMINI_BASE}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
   if (!r.ok) throw await apiError(r);
   const j = await r.json();
@@ -73,7 +77,7 @@ async function listModels(key) {
   const usable = avail.filter(n => /flash/.test(n) && !/(tts|live|image|audio|transcribe|embed|thinking-exp|native)/.test(n));
   const ordered = [...MODEL_PREFS.filter(m => usable.includes(m)), ...usable.filter(m => !MODEL_PREFS.includes(m)).sort().reverse()];
   const models = ordered.length ? ordered : MODEL_PREFS;
-  localStorage.setItem("rc_models", JSON.stringify({ key: key.slice(-6), t: Date.now(), models }));
+  localStorage.setItem("rc_models", JSON.stringify({ key: key.slice(-6), v: MODELS_V, t: Date.now(), models }));
   return models;
 }
 
@@ -83,37 +87,80 @@ async function apiError(r) {
   const err = new Error(msg); err.status = r.status; return err;
 }
 
-async function geminiAssess({ key, profile, lang, text, imageB64, mime }) {
+function genConfig(model, thinking) {
+  const g = { responseMimeType: "application/json", responseSchema: AI_SCHEMA };
+  // Gemini 3.x: short thinking is much faster; Google advises leaving temperature at its default there.
+  if (thinking && /^gemini-(3|flash)/.test(model)) g.thinkingConfig = { thinkingLevel: "low" };
+  else g.temperature = 0.3;
+  return g;
+}
+
+/* Fields readable from a JSON answer that is still being written. */
+function partialFields(txt) {
+  const str = k => { const m = txt.match(new RegExp(`"${k}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`)); if (!m) return ""; try { return JSON.parse('"' + m[1].replace(/\\u[0-9a-fA-F]{0,3}$|\\$/, "") + '"'); } catch (e) { return ""; } };
+  const num = k => { const m = txt.match(new RegExp(`"${k}"\\s*:\\s*(\\d)`)); return m ? +m[1] : 0; };
+  const v = txt.match(/"verdict"\s*:\s*"(good|limit|avoid)"/);
+  return { name: str("name"), verdict: v ? v[1] : "", reflux_level: num("reflux_level"), bloating_level: num("bloating_level"), summary: str("summary") };
+}
+
+/* Streams one model's answer (server-sent events) and returns the full JSON text. */
+async function streamModel(model, body, key, onPartial) {
+  const r = await fetch(`${GEMINI_BASE}/models/${model}:streamGenerateContent?alt=sse`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw await apiError(r);
+  let txt = "", buf = "", last = "";
+  const lines = chunk => {
+    buf += chunk;
+    const ls = buf.split(/\r?\n/); buf = ls.pop();
+    for (const l of ls) {
+      if (!l.startsWith("data:")) continue;
+      let j; try { j = JSON.parse(l.slice(5)); } catch (e) { continue; }
+      if (j.error) throw Object.assign(new Error(j.error.message || "AI error"), { status: j.error.code });
+      txt += (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+    }
+    if (onPartial && txt) {
+      const p = partialFields(txt), sig = JSON.stringify(p);
+      if (sig !== last) { last = sig; try { onPartial(p); } catch (e) {} }
+    }
+  };
+  if (r.body && r.body.getReader) {
+    const rd = r.body.getReader(), dec = new TextDecoder();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; lines(dec.decode(value, { stream: true })); }
+    lines(dec.decode() + "\n");
+  } else lines(await r.text() + "\n");
+  return txt;
+}
+
+async function geminiAssess({ key, profile, lang, text, imageB64, mime, onPartial }) {
   const models = await listModels(key);
   const parts = [{ text }];
   if (imageB64) parts.push({ inline_data: { mime_type: mime || "image/jpeg", data: imageB64 } });
-  const body = {
+  const base = {
     systemInstruction: { parts: [{ text: systemPrompt(profile, lang) }] },
     contents: [{ role: "user", parts }],
-    generationConfig: { temperature: 0.3, responseMimeType: "application/json", responseSchema: AI_SCHEMA },
   };
   let lastErr;
-  for (const model of models.slice(0, 4)) {
+  // up to 2 Flash-Lite models, then up to 2 full Flash models as fallback
+  const tryList = [...models.filter(m => /lite/.test(m)).slice(0, 2), ...models.filter(m => !/lite/.test(m)).slice(0, 2)];
+  for (const model of tryList) {
     try {
-      const r = await fetch(`${GEMINI_BASE}/models/${model}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify(body),
-      });
-      if (!r.ok) {
-        const e = await apiError(r);
-        if ([400, 401, 403].includes(e.status) && /key|permission|API_KEY/i.test(e.message)) throw Object.assign(e, { fatal: true });
-        lastErr = e; continue;
+      let txt;
+      try { txt = await streamModel(model, { ...base, generationConfig: genConfig(model, true) }, key, onPartial); }
+      catch (e) {
+        // an alias that does not accept thinkingLevel: same model, without it
+        if (e.status === 400 && /think/i.test(e.message)) txt = await streamModel(model, { ...base, generationConfig: genConfig(model, false) }, key, onPartial);
+        else throw e;
       }
-      const j = await r.json();
-      const txt = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
       const out = JSON.parse(txt);
       out.origin = "ai"; out.model = model; out.scale = 5;
       out.reflux_level = Math.max(1, Math.min(5, out.reflux_level | 0 || 1)); out.bloating_level = Math.max(1, Math.min(5, out.bloating_level | 0 || 1));
       out.sources = (out.sources || []).filter(s => SOURCES[s]);
       return out;
     } catch (e) {
-      if (e.fatal) throw e;
+      if ([400, 401, 403].includes(e.status) && /key|permission|API_KEY/i.test(e.message)) throw e;
       lastErr = e;
     }
   }

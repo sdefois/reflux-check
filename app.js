@@ -138,7 +138,16 @@ function showMessage(html, withSettings) {
 function showLoading(text, meta) {
   $("#home").hidden = true;
   const img = meta?.img ? `<div class="res-img"><img src="${esc(meta.img)}" alt=""></div>` : "";
-  $("#result").innerHTML = `<div class="card">${img ? `<div class="res-head">${img}<div class="loading"><span class="spinner"></span>${esc(text)}</div></div>` : `<div class="loading"><span class="spinner"></span>${esc(text)}</div>`}</div>`;
+  $("#result").innerHTML = `<div class="card">${img ? `<div class="res-head">${img}<div class="loading"><span class="spinner"></span>${esc(text)}</div></div>` : `<div class="loading"><span class="spinner"></span>${esc(text)}</div>`}<div class="ai-live"></div></div>`;
+}
+/* Shows the AI answer while it is being written (verdict, levels, summary). */
+function aiLive(el) {
+  return p => {
+    if (!el || !el.isConnected || !(p.verdict || p.summary)) return;
+    const v = p.verdict, ico = { good: "✓", limit: "!", avoid: "✕" }[v];
+    const lv = (lab, n) => n ? `<span>${esc(lab)} : <b>${esc(T.lvl[n - 1] || "")}</b></span>` : "";
+    el.innerHTML = `${p.name ? `<div class="ai-live-name">${esc(p.name)}</div>` : ""}${v ? `<div class="verdict ${v}"><span class="v-ico">${ico}</span><div><div class="v-label">${esc(T[v])}</div>${p.summary ? `<div class="v-sum">${esc(p.summary)}</div>` : ""}</div></div>` : `<p class="v-sum">${esc(p.summary)}</p>`}<div class="ai-live-lv">${lv(T.refluxRisk, p.reflux_level)}${lv(T.bloatRisk, p.bloating_level)}</div>`;
+  };
 }
 
 /* ---------- flows ---------- */
@@ -170,7 +179,7 @@ async function aiText(text) {
   const id = ++reqId;
   showLoading(T.aiLoading);
   try {
-    const res = await geminiAssess({ key: getKey(), profile: profile(), lang, text: `Food, drink or dish: ${text}` });
+    const res = await geminiAssess({ key: getKey(), profile: profile(), lang, text: `Food, drink or dish: ${text}`, onPartial: aiLive($("#result .ai-live")) });
     if (id !== reqId) return;
     if (res.recognised === false) return showMessage(esc(T.notFood));
     renderResult(res, meta); saveHistory(meta, res);
@@ -183,10 +192,10 @@ async function aiText(text) {
 async function refineWithAI(meta, localRes, prompt) {
   const id = ++reqId;
   const slot = document.createElement("div");
-  slot.className = "group"; slot.innerHTML = `<div class="loading"><span class="spinner"></span>${esc(T.aiLoading)}</div>`;
+  slot.className = "group"; slot.innerHTML = `<div class="loading"><span class="spinner"></span>${esc(T.aiLoading)}</div><div class="ai-live"></div>`;
   $("#result .verdict")?.after(slot);
   try {
-    const res = await geminiAssess({ key: getKey(), profile: profile(), lang, text: prompt });
+    const res = await geminiAssess({ key: getKey(), profile: profile(), lang, text: prompt, onPartial: aiLive(slot.querySelector(".ai-live")) });
     if (id !== reqId || current?.meta.key !== meta.key) return;
     if (res.recognised === false) { slot.remove(); return; }
     res.name = localRes.name;
@@ -300,7 +309,7 @@ async function analysePhoto(file) {
     const { b64, thumb } = await shrinkImage(file);
     const meta = { key: "photo:" + Date.now(), emoji: "📷", img: thumb };
     showLoading(T.analysing, meta);
-    const res = await geminiAssess({ key: getKey(), profile: profile(), lang, text: "Identify the food(s) and drink(s) in this photo (read any visible label or brand) and assess them for this person.", imageB64: b64, mime: "image/jpeg" });
+    const res = await geminiAssess({ key: getKey(), profile: profile(), lang, text: "Identify the food(s) and drink(s) in this photo (read any visible label or brand) and assess them for this person.", imageB64: b64, mime: "image/jpeg", onPartial: aiLive($("#result .ai-live")) });
     if (id !== reqId) return;
     if (res.recognised === false) return showMessage(esc(T.notFood));
     renderResult(res, meta); saveHistory(meta, res);
@@ -573,7 +582,7 @@ function showNews() {
 
 /* Updates arrive on a normal tap on the icon: files are fetched network-first by the service worker,
    and if the app was only resumed from the background, a newer published version triggers a reload. */
-const APP_VERSION = "14";
+const APP_VERSION = "15";
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden || !navigator.onLine || location.protocol !== "https:") return;
   try {

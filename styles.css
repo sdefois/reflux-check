@@ -236,3 +236,10 @@ body.onboarding .tabbar { display: none; }
 .news-card li { margin-bottom: 6px; }
 .news-flag { font-size: 40px; text-align: center; }
 .news-card .btn { margin-top: 14px; }
+/* AI answer shown while it streams in */
+.ai-live:empty { display: none; }
+.ai-live { padding: 0 16px 14px; animation: fadein .3s ease; }
+.ai-live .verdict { margin-top: 0; }
+.ai-live-name { font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+.ai-live-lv { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 14px; color: var(--ink2); }
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
